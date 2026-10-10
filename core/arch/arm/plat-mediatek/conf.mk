@@ -19,12 +19,15 @@ CFG_DRAM_SIZE ?= 0x40000000
 CFG_MTK_RESERVED_VA ?= n
 
 ifeq ($(PLATFORM_FLAVOR),mt8173)
-# 2**1 = 2 cores per cluster
-$(call force,CFG_TEE_CORE_NB_CORE,4)
-$(call force,CFG_CORE_CLUSTER_SHIFT,1)
-CFG_TZDRAM_START ?= 0xbe000000
-CFG_TZDRAM_SIZE ?= 0x01e00000
-CFG_SHMEM_START ?= 0xbfe00000
+# GPD XD+ (MT8176): 2 clusters of 4x A53 + 2x A72, and the memory the boot chain
+# actually reserves for the secure world: secos-reserved@ffa00000 (6 MB) and
+# mtee-window@61000000 (2 MB) come straight from the device's own device tree,
+# so the cutover needs no DTS change and no kernel change.
+$(call force,CFG_TEE_CORE_NB_CORE,6)
+$(call force,CFG_CORE_CLUSTER_SHIFT,2)
+CFG_TZDRAM_START ?= 0xffa00000
+CFG_TZDRAM_SIZE ?= 0x00600000
+CFG_SHMEM_START ?= 0x61000000
 CFG_SHMEM_SIZE ?= 0x00200000
 endif
 
