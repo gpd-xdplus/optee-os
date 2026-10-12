@@ -19,16 +19,21 @@ CFG_DRAM_SIZE ?= 0x40000000
 CFG_MTK_RESERVED_VA ?= n
 
 ifeq ($(PLATFORM_FLAVOR),mt8173)
-# GPD XD+ (MT8176): 2 clusters of 4x A53 + 2x A72, and the memory the boot chain
-# actually reserves for the secure world: secos-reserved@ffa00000 (6 MB) and
-# mtee-window@61000000 (2 MB) come straight from the device's own device tree,
-# so the cutover needs no DTS change and no kernel change.
+# GPD XD+ (MT8176): 2 clusters of 4x A53 + 2x A72. The preloader loads the
+# TEE at 4 GiB - 4 MiB, above the 2 MiB ATF log buffer (secos-reserved@ffa00000
+# covers both); static shm is the mtee-window@61000000 node.
 $(call force,CFG_TEE_CORE_NB_CORE,6)
 $(call force,CFG_CORE_CLUSTER_SHIFT,2)
-CFG_TZDRAM_START ?= 0xffa00000
-CFG_TZDRAM_SIZE ?= 0x00600000
+CFG_TZDRAM_START ?= 0xffc00000
+CFG_TZDRAM_SIZE ?= 0x00400000
 CFG_SHMEM_START ?= 0x61000000
 CFG_SHMEM_SIZE ?= 0x00200000
+# 4 GiB of non-secure DRAM around the secure carve-out, for dynamic shm
+CFG_DRAM_SIZE = 0xbfa00000
+CFG_DRAM1_BASE ?= 0x100000000
+CFG_DRAM1_SIZE ?= 0x40000000
+CFG_CORE_LARGE_PHYS_ADDR ?= y
+CFG_CORE_ARM64_PA_BITS ?= 36
 endif
 
 ifeq ($(PLATFORM_FLAVOR),mt8175)
