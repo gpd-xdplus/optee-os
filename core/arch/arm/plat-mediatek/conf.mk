@@ -24,6 +24,8 @@ ifeq ($(PLATFORM_FLAVOR),mt8173)
 # covers both); static shm is the mtee-window@61000000 node.
 $(call force,CFG_TEE_CORE_NB_CORE,6)
 $(call force,CFG_CORE_CLUSTER_SHIFT,2)
+# HUK from the GCPU per-device key
+CFG_MTK_GCPU_HUK ?= y
 CFG_TZDRAM_START ?= 0xffc00000
 CFG_TZDRAM_SIZE ?= 0x00400000
 CFG_SHMEM_START ?= 0x61000000
