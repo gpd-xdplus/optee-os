@@ -26,6 +26,11 @@ $(call force,CFG_TEE_CORE_NB_CORE,6)
 $(call force,CFG_CORE_CLUSTER_SHIFT,2)
 # HUK from the GCPU per-device key
 CFG_MTK_GCPU_HUK ?= y
+# Verified boot with a user key: CFG_XDVB_PUB_KEY is the RSA public key PEM
+# boot manifests are signed with. Without dm-verity the verdict stays
+# Unverified unless CFG_XDVB_REQUIRE_VERITY=n.
+CFG_XDVB_VERIFY ?= n
+CFG_XDVB_REQUIRE_VERITY ?= y
 CFG_TZDRAM_START ?= 0xffc00000
 CFG_TZDRAM_SIZE ?= 0x00400000
 CFG_SHMEM_START ?= 0x61000000
