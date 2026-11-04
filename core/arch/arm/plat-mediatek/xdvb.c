@@ -334,6 +334,23 @@ static TEE_Result check_signature(const uint8_t *digest, const uint8_t *sig,
 	return res;
 }
 
+/* fs_mgr's DT boot config: device_state "locked" plus the vbmeta it chains */
+static bool verity_locked(const uint8_t *fdt)
+{
+	static const char locked[] = "locked";
+	const char *st;
+	int node, len;
+
+	node = fdt_path_offset(fdt, "/firmware/android");
+	if (node < 0)
+		return false;
+	st = fdt_getprop(fdt, node, "vbmeta.device_state", &len);
+	if (!st || len != sizeof(locked) || memcmp(st, locked, len))
+		return false;
+	node = fdt_path_offset(fdt, "/firmware/android/vbmeta");
+	return node >= 0 && fdt_getprop(fdt, node, "image", &len) && len > 0;
+}
+
 /* Reason codes: which check failed first; 0 when verified */
 static uint32_t evaluate(void)
 {
@@ -374,9 +391,8 @@ static uint32_t evaluate(void)
 	if (!args || l_args < 1 || args[l_args - 1] != '\0' ||
 	    !bootargs_ok(args, strlen(args), cl))
 		return 9;
-	/* Without the vbmeta digest dm-verity is off: system is unverified */
-	if (IS_ENABLED(CFG_XDVB_REQUIRE_VERITY) &&
-	    !strstr(cl, "androidboot.vbmeta.digest="))
+	/* Without a locked vbmeta in the signed DTB dm-verity is off */
+	if (IS_ENABLED(CFG_XDVB_REQUIRE_VERITY) && !verity_locked(fdt))
 		return 12;
 	if (sha256((const uint8_t *)cl, strlen(cl), NULL, 0, clh))
 		return 10;
