@@ -31,6 +31,8 @@ CFG_MTK_GCPU_HUK ?= y
 # Unverified unless CFG_XDVB_REQUIRE_VERITY=n.
 CFG_XDVB_VERIFY ?= n
 CFG_XDVB_REQUIRE_VERITY ?= y
+# The verdict runs on the temporary stack when BL31 asks for it in a fast call
+CFG_STACK_TMP_EXTRA ?= 4096
 CFG_TZDRAM_START ?= 0xffc00000
 CFG_TZDRAM_SIZE ?= 0x00400000
 CFG_SHMEM_START ?= 0x61000000

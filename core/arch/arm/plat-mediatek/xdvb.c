@@ -13,6 +13,7 @@
 #include <crypto/crypto.h>
 #include <initcall.h>
 #include <kernel/pseudo_ta.h>
+#include <kernel/spinlock.h>
 #include <libfdt.h>
 #include <tee_api_defines.h>
 #include <utee_defines.h>
@@ -21,7 +22,11 @@
 #include <mm/core_memprot.h>
 #include <string.h>
 #include <trace.h>
+#include <sm/optee_smc.h>
+#include <tee/entry_fast.h>
 #include <xdvb.h>
+
+#include "xdvb_rsa.h"
 
 #define XD_SIP_VB_REGISTER	0xC2000310
 #define XDVB_BUF_SIZE		0x21000
@@ -98,6 +103,7 @@ static const char *const lk_tokens[] = {
 
 static uint32_t rot_state;	/* 0 = not evaluated yet */
 static uint32_t rot_reason;
+static unsigned int verdict_lock = SPINLOCK_UNLOCK;
 
 static bool node_excluded(const char *path)
 {
@@ -311,27 +317,12 @@ static TEE_Result sha256(const uint8_t *a, size_t al, const uint8_t *b,
 	return res;
 }
 
-static TEE_Result check_signature(const uint8_t *digest, const uint8_t *sig,
-				  size_t sig_len)
+/* Own RSA code: the verdict also runs in a fast call, with no thread */
+static bool check_signature(const uint8_t *digest, const uint8_t *sig,
+			    size_t sig_len)
 {
-	struct rsa_public_key key = { };
-	uint32_t e = TEE_U32_TO_BIG_ENDIAN(xdvb_pub_key_exponent);
-	TEE_Result res;
-
-	res = crypto_acipher_alloc_rsa_public_key(&key,
-					xdvb_pub_key_modulus_size * 8);
-	if (res)
-		return res;
-	res = crypto_bignum_bin2bn((uint8_t *)&e, sizeof(e), key.e);
-	if (!res)
-		res = crypto_bignum_bin2bn(xdvb_pub_key_modulus,
-					   xdvb_pub_key_modulus_size, key.n);
-	if (!res)
-		res = crypto_acipher_rsassa_verify(TEE_ALG_RSASSA_PKCS1_V1_5_SHA256,
-						   &key, 32, digest, 32, sig,
-						   sig_len);
-	crypto_acipher_free_rsa_public_key(&key);
-	return res;
+	return !xdvb_rsa_verify(xdvb_pub_key_modulus, xdvb_pub_key_modulus_size,
+				xdvb_pub_key_exponent, sig, sig_len, digest);
 }
 
 /* fs_mgr's DT boot config: device_state "locked" plus the vbmeta it chains */
@@ -391,9 +382,6 @@ static uint32_t evaluate(void)
 	if (!args || l_args < 1 || args[l_args - 1] != '\0' ||
 	    !bootargs_ok(args, strlen(args), cl))
 		return 9;
-	/* Without a locked vbmeta in the signed DTB dm-verity is off */
-	if (IS_ENABLED(CFG_XDVB_REQUIRE_VERITY) && !verity_locked(fdt))
-		return 12;
 	if (sha256((const uint8_t *)cl, strlen(cl), NULL, 0, clh))
 		return 10;
 	memcpy(msg, MSG_TAG, sizeof(MSG_TAG));
@@ -403,13 +391,50 @@ static uint32_t evaluate(void)
 	memcpy(msg + sizeof(MSG_TAG) + 96, clh, 32);
 	if (sha256(msg, sizeof(msg), NULL, 0, dg))
 		return 10;
-	if (check_signature(dg, sig, l_sig))
+	if (!check_signature(dg, sig, l_sig))
 		return 11;
+	/* Signed, but without a locked vbmeta in the DTB dm-verity is off */
+	if (IS_ENABLED(CFG_XDVB_REQUIRE_VERITY) && !verity_locked(fdt))
+		return 12;
 	return 0;
+}
+
+/* Evaluated once, after BL31 has written the record; 1 before that */
+static uint32_t xdvb_verdict(void)
+{
+	uint32_t ex = cpu_spin_lock_xsave(&verdict_lock);
+	uint32_t r = 1;
+
+	if (!rot_state && xdvb_record()) {
+		rot_reason = evaluate();
+		rot_state = rot_reason ? XDVB_UNVERIFIED : XDVB_SELF_SIGNED;
+		if (rot_reason)
+			IMSG("boot not verified, reason %"PRIu32, rot_reason);
+	}
+	if (rot_state)
+		r = rot_reason;
+	cpu_spin_unlock_xrestore(&verdict_lock, ex);
+	return r;
+}
+
+/*
+ * BL31 asks for the verdict in a fast call at LK's kernel-boot call, and
+ * refuses the jump unless it is 0, or 12 when built to allow that.
+ */
+#define XDVB_SMC_VERDICT	OPTEE_SMC_FAST_CALL_VAL(0x5844)
+
+void tee_entry_fast(struct thread_smc_args *args)
+{
+	if (args->a0 == XDVB_SMC_VERDICT) {
+		args->a0 = xdvb_verdict();
+		return;
+	}
+	__tee_entry_fast(args);
 }
 
 static TEE_Result get_rot(uint32_t types, TEE_Param p[TEE_NUM_PARAMS])
 {
+	uint32_t reason, state;
 	uint8_t *o;
 
 	if (types != TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_OUTPUT,
@@ -420,17 +445,13 @@ static TEE_Result get_rot(uint32_t types, TEE_Param p[TEE_NUM_PARAMS])
 		p[0].memref.size = XDVB_ROT_SIZE;
 		return TEE_ERROR_SHORT_BUFFER;
 	}
-	if (!rot_state) {
-		rot_reason = evaluate();
-		rot_state = rot_reason ? XDVB_UNVERIFIED : XDVB_SELF_SIGNED;
-		if (rot_reason)
-			IMSG("boot not verified, reason %"PRIu32, rot_reason);
-	}
+	reason = xdvb_verdict();
+	state = reason ? XDVB_UNVERIFIED : XDVB_SELF_SIGNED;
 	o = p[0].memref.buffer;
 	memset(o, 0, XDVB_ROT_SIZE);
-	memcpy(o, &rot_state, 4);
-	memcpy(o + 4, &rot_reason, 4);
-	if (rot_state == XDVB_SELF_SIGNED)
+	memcpy(o, &state, 4);
+	memcpy(o + 4, &reason, 4);
+	if (state == XDVB_SELF_SIGNED)
 		memcpy(o + 8, xdvb_avb_key_digest, 32);
 	p[0].memref.size = XDVB_ROT_SIZE;
 	return TEE_SUCCESS;

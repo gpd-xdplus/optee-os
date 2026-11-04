@@ -2,6 +2,7 @@ global-incdirs-y += .
 srcs-y += main.c
 srcs-$(CFG_MTK_GCPU_HUK) += gcpu_huk.c
 srcs-y += xdvb.c
+srcs-$(CFG_XDVB_VERIFY) += xdvb_rsa.c
 ifeq ($(CFG_XDVB_VERIFY),y)
 gensrcs-y += xdvb_pub_key
 produce-xdvb_pub_key = xdvb_pub_key.c
