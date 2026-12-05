@@ -46,10 +46,10 @@ def main():
 	mod = nums.n.to_bytes(pub.key_size // 8, 'big')
 	with open(a.out, 'w') as f:
 		f.write('#include <stddef.h>\n#include <stdint.h>\n\n')
-		f.write('const uint32_t xdvb_pub_key_exponent = %d;\n' % nums.e)
-		f.write(carray('xdvb_pub_key_modulus', mod))
-		f.write('const size_t xdvb_pub_key_modulus_size = sizeof(xdvb_pub_key_modulus);\n')
-		f.write(carray('xdvb_avb_key_digest', hashlib.sha256(avb_blob(pub)).digest()))
+		f.write('const uint32_t mtk_vb_pub_key_exponent = %d;\n' % nums.e)
+		f.write(carray('mtk_vb_pub_key_modulus', mod))
+		f.write('const size_t mtk_vb_pub_key_modulus_size = sizeof(mtk_vb_pub_key_modulus);\n')
+		f.write(carray('mtk_vb_avb_key_digest', hashlib.sha256(avb_blob(pub)).digest()))
 
 
 if __name__ == '__main__':

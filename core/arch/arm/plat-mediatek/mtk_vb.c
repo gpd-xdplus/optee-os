@@ -24,21 +24,21 @@
 #include <trace.h>
 #include <sm/optee_smc.h>
 #include <tee/entry_fast.h>
-#include <xdvb.h>
+#include <mtk_vb.h>
 
-#include "xdvb_rsa.h"
+#include "mtk_vb_rsa.h"
 
-#define XD_SIP_VB_REGISTER	0xC2000310
-#define XDVB_BUF_SIZE		0x21000
+#define MTK_SIP_VB_REGISTER	0xC2000310
+#define MTK_VB_BUF_SIZE		0x21000
 
-static uint8_t xdvb_buf[XDVB_BUF_SIZE] __aligned(4096);
+static uint8_t mtk_vb_buf[MTK_VB_BUF_SIZE] __aligned(4096);
 
-static TEE_Result xdvb_register(void)
+static TEE_Result mtk_vb_register(void)
 {
 	struct thread_smc_args a = {
-		.a0 = XD_SIP_VB_REGISTER,
-		.a1 = virt_to_phys(xdvb_buf),
-		.a2 = sizeof(xdvb_buf),
+		.a0 = MTK_SIP_VB_REGISTER,
+		.a1 = virt_to_phys(mtk_vb_buf),
+		.a2 = sizeof(mtk_vb_buf),
 	};
 
 	thread_smccc(&a);
@@ -46,20 +46,20 @@ static TEE_Result xdvb_register(void)
 		EMSG("boot measurement buffer refused: %#"PRIx64, (uint64_t)a.a0);
 	return TEE_SUCCESS;
 }
-service_init(xdvb_register);
+service_init(mtk_vb_register);
 
-const struct xdvb_record *xdvb_record(void)
+const struct mtk_vb_record *mtk_vb_record(void)
 {
-	const struct xdvb_record *r = (const void *)xdvb_buf;
+	const struct mtk_vb_record *r = (const void *)mtk_vb_buf;
 
-	if (r->magic != XDVB_MAGIC || r->version != XDVB_VERSION)
+	if (r->magic != MTK_VB_MAGIC || r->version != MTK_VB_VERSION)
 		return NULL;
 	return r;
 }
 
-const uint8_t *xdvb_dtb(void)
+const uint8_t *mtk_vb_dtb(void)
 {
-	return xdvb_buf + XDVB_HDR_SIZE;
+	return mtk_vb_buf + MTK_VB_HDR_SIZE;
 }
 
 static TEE_Result get_record(uint32_t types, TEE_Param p[TEE_NUM_PARAMS])
@@ -68,20 +68,20 @@ static TEE_Result get_record(uint32_t types, TEE_Param p[TEE_NUM_PARAMS])
 				     TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE,
 				     TEE_PARAM_TYPE_NONE))
 		return TEE_ERROR_BAD_PARAMETERS;
-	if (p[0].memref.size < sizeof(struct xdvb_record)) {
-		p[0].memref.size = sizeof(struct xdvb_record);
+	if (p[0].memref.size < sizeof(struct mtk_vb_record)) {
+		p[0].memref.size = sizeof(struct mtk_vb_record);
 		return TEE_ERROR_SHORT_BUFFER;
 	}
-	memcpy(p[0].memref.buffer, xdvb_buf, sizeof(struct xdvb_record));
-	p[0].memref.size = sizeof(struct xdvb_record);
+	memcpy(p[0].memref.buffer, mtk_vb_buf, sizeof(struct mtk_vb_record));
+	p[0].memref.size = sizeof(struct mtk_vb_record);
 	return TEE_SUCCESS;
 }
 
-#ifdef CFG_XDVB_VERIFY
-extern const uint32_t xdvb_pub_key_exponent;
-extern const uint8_t xdvb_pub_key_modulus[];
-extern const size_t xdvb_pub_key_modulus_size;
-extern const uint8_t xdvb_avb_key_digest[];
+#ifdef CFG_MTK_VB_VERIFY
+extern const uint32_t mtk_vb_pub_key_exponent;
+extern const uint8_t mtk_vb_pub_key_modulus[];
+extern const size_t mtk_vb_pub_key_modulus_size;
+extern const uint8_t mtk_vb_avb_key_digest[];
 
 #define MANIFEST_NODE	"/xdplus-vb"
 #define MSG_TAG		"XDVB-MANIFEST-1"	/* hashed with its NUL */
@@ -126,7 +126,7 @@ static uint32_t be32(const uint8_t *p)
 	       ((uint32_t)p[2] << 8) | p[3];
 }
 
-/* Must match tools/xdvb/xdvb_sign.py dtb_canonical() */
+/* Must match the signing tool's dtb_canonical(). */
 static TEE_Result dtb_canonical(const uint8_t *fdt, uint32_t size,
 				uint8_t out[32])
 {
@@ -321,8 +321,8 @@ static TEE_Result sha256(const uint8_t *a, size_t al, const uint8_t *b,
 static bool check_signature(const uint8_t *digest, const uint8_t *sig,
 			    size_t sig_len)
 {
-	return !xdvb_rsa_verify(xdvb_pub_key_modulus, xdvb_pub_key_modulus_size,
-				xdvb_pub_key_exponent, sig, sig_len, digest);
+	return !mtk_vb_rsa_verify(mtk_vb_pub_key_modulus, mtk_vb_pub_key_modulus_size,
+				mtk_vb_pub_key_exponent, sig, sig_len, digest);
 }
 
 /* fs_mgr's DT boot config: device_state "locked" plus the vbmeta it chains */
@@ -345,13 +345,13 @@ static bool verity_locked(const uint8_t *fdt)
 /* Reason codes: which check failed first; 0 when verified */
 static uint32_t evaluate(void)
 {
-	const struct xdvb_record *r = xdvb_record();
-	const uint8_t *fdt = xdvb_dtb();
+	const struct mtk_vb_record *r = mtk_vb_record();
+	const uint8_t *fdt = mtk_vb_dtb();
 	const uint8_t *img, *rd, *dtbh, *sig;
 	const char *cl, *args;
 	uint8_t canon[32], clh[32], msg[sizeof(MSG_TAG) + 4 * 32], dg[32];
 	int node, chosen, l_img, l_rd, l_dtb, l_sig, l_cl, l_args;
-	uint32_t want = XDVB_F_IMAGE | XDVB_F_RAMDISK | XDVB_F_DTB;
+	uint32_t want = MTK_VB_F_IMAGE | MTK_VB_F_RAMDISK | MTK_VB_F_DTB;
 
 	if (!r)
 		return 1;
@@ -369,7 +369,7 @@ static uint32_t evaluate(void)
 	cl = fdt_getprop(fdt, node, "cmdline", &l_cl);
 	if (!img || !rd || !dtbh || !sig || !cl || l_img != 32 ||
 	    l_rd != 32 || l_dtb != 32 || l_cl < 1 || cl[l_cl - 1] != '\0' ||
-	    (size_t)l_sig != xdvb_pub_key_modulus_size)
+	    (size_t)l_sig != mtk_vb_pub_key_modulus_size)
 		return 5;
 	if (memcmp(img, r->image_sha256, 32))
 		return 6;
@@ -394,20 +394,20 @@ static uint32_t evaluate(void)
 	if (!check_signature(dg, sig, l_sig))
 		return 11;
 	/* Signed, but without a locked vbmeta in the DTB dm-verity is off */
-	if (IS_ENABLED(CFG_XDVB_REQUIRE_VERITY) && !verity_locked(fdt))
+	if (IS_ENABLED(CFG_MTK_VB_REQUIRE_VERITY) && !verity_locked(fdt))
 		return 12;
 	return 0;
 }
 
 /* Evaluated once, after BL31 has written the record; 1 before that */
-static uint32_t xdvb_verdict(void)
+static uint32_t mtk_vb_verdict(void)
 {
 	uint32_t ex = cpu_spin_lock_xsave(&verdict_lock);
 	uint32_t r = 1;
 
-	if (!rot_state && xdvb_record()) {
+	if (!rot_state && mtk_vb_record()) {
 		rot_reason = evaluate();
-		rot_state = rot_reason ? XDVB_UNVERIFIED : XDVB_SELF_SIGNED;
+		rot_state = rot_reason ? MTK_VB_UNVERIFIED : MTK_VB_SELF_SIGNED;
 		if (rot_reason)
 			IMSG("boot not verified, reason %"PRIu32, rot_reason);
 	}
@@ -421,12 +421,12 @@ static uint32_t xdvb_verdict(void)
  * BL31 asks for the verdict in a fast call at LK's kernel-boot call, and
  * refuses the jump unless it is 0, or 12 when built to allow that.
  */
-#define XDVB_SMC_VERDICT	OPTEE_SMC_FAST_CALL_VAL(0x5844)
+#define MTK_VB_SMC_VERDICT	OPTEE_SMC_FAST_CALL_VAL(0x5844)
 
 void tee_entry_fast(struct thread_smc_args *args)
 {
-	if (args->a0 == XDVB_SMC_VERDICT) {
-		args->a0 = xdvb_verdict();
+	if (args->a0 == MTK_VB_SMC_VERDICT) {
+		args->a0 = mtk_vb_verdict();
 		return;
 	}
 	__tee_entry_fast(args);
@@ -441,19 +441,19 @@ static TEE_Result get_rot(uint32_t types, TEE_Param p[TEE_NUM_PARAMS])
 				     TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE,
 				     TEE_PARAM_TYPE_NONE))
 		return TEE_ERROR_BAD_PARAMETERS;
-	if (p[0].memref.size < XDVB_ROT_SIZE) {
-		p[0].memref.size = XDVB_ROT_SIZE;
+	if (p[0].memref.size < MTK_VB_ROT_SIZE) {
+		p[0].memref.size = MTK_VB_ROT_SIZE;
 		return TEE_ERROR_SHORT_BUFFER;
 	}
-	reason = xdvb_verdict();
-	state = reason ? XDVB_UNVERIFIED : XDVB_SELF_SIGNED;
+	reason = mtk_vb_verdict();
+	state = reason ? MTK_VB_UNVERIFIED : MTK_VB_SELF_SIGNED;
 	o = p[0].memref.buffer;
-	memset(o, 0, XDVB_ROT_SIZE);
+	memset(o, 0, MTK_VB_ROT_SIZE);
 	memcpy(o, &state, 4);
 	memcpy(o + 4, &reason, 4);
-	if (state == XDVB_SELF_SIGNED)
-		memcpy(o + 8, xdvb_avb_key_digest, 32);
-	p[0].memref.size = XDVB_ROT_SIZE;
+	if (state == MTK_VB_SELF_SIGNED)
+		memcpy(o + 8, mtk_vb_avb_key_digest, 32);
+	p[0].memref.size = MTK_VB_ROT_SIZE;
 	return TEE_SUCCESS;
 }
 #endif
@@ -462,10 +462,10 @@ static TEE_Result invoke_command(void *session __unused, uint32_t cmd,
 				 uint32_t types, TEE_Param p[TEE_NUM_PARAMS])
 {
 	switch (cmd) {
-	case PTA_XDVB_CMD_GET_RECORD:
+	case PTA_MTK_VB_CMD_GET_RECORD:
 		return get_record(types, p);
-#ifdef CFG_XDVB_VERIFY
-	case PTA_XDVB_CMD_GET_ROT:
+#ifdef CFG_MTK_VB_VERIFY
+	case PTA_MTK_VB_CMD_GET_ROT:
 		return get_rot(types, p);
 #endif
 	default:
@@ -473,6 +473,6 @@ static TEE_Result invoke_command(void *session __unused, uint32_t cmd,
 	}
 }
 
-pseudo_ta_register(.uuid = PTA_XDVB_UUID, .name = "xdvb.pta",
+pseudo_ta_register(.uuid = PTA_MTK_VB_UUID, .name = "mtk_vb.pta",
 		   .flags = PTA_DEFAULT_FLAGS | TA_FLAG_CONCURRENT,
 		   .invoke_command_entry_point = invoke_command);

@@ -11,9 +11,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "xdvb_rsa.h"
+#include "mtk_vb_rsa.h"
 
-#define LIMBS	(XDVB_RSA_MAX_BYTES / 8)
+#define LIMBS	(MTK_VB_RSA_MAX_BYTES / 8)
 
 typedef unsigned __int128 u128;
 
@@ -111,7 +111,7 @@ static int mont_init(struct mont *m, const uint8_t *n, size_t len)
 	uint64_t inv = 1;
 	size_t i, nl = (len + 7) / 8;
 
-	if (!len || len > XDVB_RSA_MAX_BYTES || !(n[len - 1] & 1))
+	if (!len || len > MTK_VB_RSA_MAX_BYTES || !(n[len - 1] & 1))
 		return -1;
 	m->nl = nl;
 	from_be(m->n, nl, n, len);
@@ -141,12 +141,12 @@ static const uint8_t sha256_prefix[19] = {
 	0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20
 };
 
-int xdvb_rsa_verify(const uint8_t *n, size_t nlen, uint32_t e,
+int mtk_vb_rsa_verify(const uint8_t *n, size_t nlen, uint32_t e,
 		    const uint8_t *sig, size_t siglen, const uint8_t digest[32])
 {
 	static struct mont m;
 	static uint64_t s[LIMBS], x[LIMBS], y[LIMBS], one[LIMBS];
-	static uint8_t em[XDVB_RSA_MAX_BYTES], want[XDVB_RSA_MAX_BYTES];
+	static uint8_t em[MTK_VB_RSA_MAX_BYTES], want[MTK_VB_RSA_MAX_BYTES];
 	size_t pad;
 	int bit;
 
